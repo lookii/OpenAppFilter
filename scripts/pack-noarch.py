@@ -8,11 +8,11 @@
 
 用法：
   python3 scripts/pack-noarch.py --apk /path/to/sdk/staging_dir/host/bin/apk \
-      --version 7.1.0 --out out/
+      --version 7.1.1 --out out/
 
-参数 --version 只影响 luci-app-oaf；语言包版本号沿用 26.302.00000。
+参数 --version 只影响 luci-app-oaf；语言包版本号沿用 26.302.00001。
 正式版使用纯版本号；同一版本号仅为修复缺陷重新编译时，追加构建尾标
--rN（如 7.1.0-r1）形成递增版本，以便 apk 允许覆盖安装。
+-rN（如 7.1.1-r1）形成递增版本，以便 apk 允许覆盖安装。
 """
 import argparse
 import hashlib
@@ -37,7 +37,7 @@ DEPS = {
                      'luci-lib-jsonc', 'luci-lua-runtime'],
     'luci-i18n-oaf-zh-cn': ['libc', 'luci-app-oaf'],
 }
-I18N_VER = '26.302.00000'
+I18N_VER = '26.302.00001'
 
 # 源码目录 -> 包内目录
 MAPPING = [
@@ -108,6 +108,18 @@ def collect_luci():
                 dst = dstdir + '/' + rel
                 out.append((dst, p, 0o644))
                 paths.append('/' + dst)
+    # root/ 树：与 luci.mk 的 `cp -pR $(PKG_BUILD_DIR)/root/*` 行为一致
+    rootdir = os.path.join(src_root, 'root')
+    for dp, _, fns in os.walk(rootdir):
+        for fn in sorted(fns):
+            if fn.endswith('.swp') or fn.startswith('.'):
+                continue
+            p = os.path.join(dp, fn)
+            rel = os.path.relpath(p, rootdir).replace(os.sep, '/')
+            mode = 0o755 if fn.endswith('.sh') else 0o644
+            out.append((rel, p, mode))
+            paths.append('/' + rel)
+
     # 注意：apk 的 .list 清单按 OpenWrt 惯例不含 .list 自身
     return out, paths
 
@@ -115,7 +127,7 @@ def collect_luci():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--apk', required=True, help='apk mkpkg 工具路径（SDK 的 staging_dir/host/bin/apk）')
-    ap.add_argument('--version', default='7.1.0',
+    ap.add_argument('--version', default='7.1.1',
                     help='luci-app-oaf 版本号（同版本重编译可加 -rN 尾标）')
     ap.add_argument('--out', default=None, help='输出目录')
     ap.add_argument('--i18n-version', default=I18N_VER)

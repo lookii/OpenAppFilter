@@ -5,8 +5,8 @@ LUCI_PKGARCH:=all
 LUCI_DEPENDS:=+appfilter +kmod-oaf +luci-compat +luci-lib-jsonc
 
 PKG_NAME:=luci-app-oaf
-PKG_VERSION:=7.1.0
-PKG_RELEASE:=6
+PKG_VERSION:=7.1.1
+PKG_RELEASE:=1
 
 include $(TOPDIR)/feeds/luci/luci.mk
 

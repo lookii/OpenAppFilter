@@ -75,12 +75,12 @@ chmod +x scripts/build-with-sdk.sh
 
 ### 版本号与重编译
 
-默认产出**纯版本号**（`7.1.0` / `26.302.00000` / `6.12.112.7.1.0`），
+默认产出**纯版本号**（`7.1.1` / `26.302.00001` / `6.12.112.7.1.1`），
 不带构建尾标。仅当功能版本不变、为修复缺陷需要重新编译覆盖安装时，
 追加构建尾标形成递增版本：
 
 ```bash
-LUCI_VER=7.1.0-r1 APPFILTER_VER=7.1.0-r1 KMOD_VER=6.12.112.7.1.0-r1 \
+LUCI_VER=7.1.1-r1 APPFILTER_VER=7.1.1-r1 KMOD_VER=6.12.112.7.1.1-r1 \
   ./scripts/build-with-sdk.sh ~/oaf-build/<SDK目录> ./out
 ```
 
@@ -94,10 +94,10 @@ LuCI 前端是纯文本 noarch，改 CSS/JS 后**不需要编译**：
 ```bash
 python3 scripts/pack-noarch.py \
   --apk ~/oaf-build/<SDK目录>/staging_dir/host/bin/apk \
-  --version 7.1.0 --out ./out
+  --version 7.1.1 --out ./out
 ```
 
-需要覆盖升级时把 `--version` 换成带尾标的新版本（如 `7.1.0-r1`）。
+需要覆盖升级时把 `--version` 换成带尾标的新版本（如 `7.1.1-r1`）。
 前端迭代走这条路径即可，无需重编内核与守护进程。
 
 ---

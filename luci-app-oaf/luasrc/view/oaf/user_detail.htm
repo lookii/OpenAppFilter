@@ -1421,6 +1421,9 @@
 
 	function format_behavior_today_status(item) {
 		if (!item) return '--';
+		if (item.supplemental) {
+			return '<span class="behavior-status-pending"><%:Not in effect now%></span>';
+		}
 		var status = item.today_status || {};
 		if (item.condition_type === 'duration') {
 			if (!status.effective_today) {
@@ -1471,6 +1474,9 @@
 	}
 
 	function format_behavior_permission(item) {
+		if (item && item.supplemental) {
+			return '<span class="behavior-status-muted">--</span>';
+		}
 		var permission_key = item && item.permission_key ? String(item.permission_key) : 'unlimited';
 		var text_map = {
 			unlimited: '<%:Unrestricted%>',
@@ -1500,25 +1506,128 @@
 			'<div class="behavior-rule-name">' + rule_name + '</div>';
 	}
 
+	function format_behavior_action(item) {
+		if (!item) return '<span class="behavior-status-muted">--</span>';
+		var rule_id = parseInt(item.rule_id, 10);
+		if (!rule_id) return '<span class="behavior-status-muted">--</span>';
+		/* 规则编辑统一回到各自规则页：带 back/mac 参数让规则页显示
+		   「返回终端详情」面包屑，带 #rule-<id> 直接展开该规则的编辑弹窗。 */
+		var page = '';
+		if (item.module === 'appfilter') {
+			page = '<%=url("admin/services/oaf/app_filter")%>';
+		} else if (item.module === 'macfilter') {
+			page = '<%=url("admin/services/oaf/mac_filter")%>';
+		} else {
+			return '<span class="behavior-status-muted">--</span>';
+		}
+		var href = page + '?back=detail&mac=' + encodeURIComponent(mac || '') + '#rule-' + rule_id;
+		return '<a class="behavior-edit-btn" href="' + href + '"><%:Edit%></a>';
+	}
+
+	function behavior_rule_applies_to_mac(rule, target_mac) {
+		if (!rule) return false;
+		if (parseInt(rule.enabled, 10) === 0) return false;
+		var mode = parseInt(rule.mode, 10);
+		if (isNaN(mode) || mode === 1) return true;
+		var mac = String(target_mac || '').toUpperCase();
+		var list = Array.isArray(rule.user_macs) ? rule.user_macs : [];
+		for (var i = 0; i < list.length; i++) {
+			if (String(list[i] || '').toUpperCase() === mac) return true;
+		}
+		if (!list.length) {
+			var single = String(rule.user_mac || '').toUpperCase();
+			if (single) return single === mac;
+			return true;
+		}
+		return false;
+	}
+
+	function behavior_build_supplement(module, rule) {
+		var time_rules = Array.isArray(rule.time_rules) ? rule.time_rules : [];
+		var item = {
+			module: module,
+			rule_id: rule.id,
+			rule_name: rule.name || '',
+			supplemental: true,
+			condition_type: 'time_range',
+			condition: { time_rules: time_rules },
+			today_status: {},
+			permission_key: 'pending'
+		};
+		if (module === 'macfilter') {
+			var time_mode = parseInt(rule.time_mode, 10) || 1;
+			if (time_mode === 2) {
+				item.condition_type = 'duration';
+				item.condition = { duration_rules: time_rules };
+			} else if (time_mode === 3) {
+				item.condition_type = 'flow';
+				item.condition = { flow_rules: time_rules };
+			}
+		}
+		return item;
+	}
+
+	function behavior_collect_supplement(list, target_mac, done) {
+		var known = {};
+		for (var i = 0; i < (list || []).length; i++) {
+			var it = list[i] || {};
+			known[String(it.module || '') + ':' + String(it.rule_id || '')] = true;
+		}
+		var extra = [];
+		var pending = 2;
+		function finish() {
+			pending--;
+			if (pending > 0) return;
+			extra.sort(function(a, b) {
+				if (a.module === b.module) return 0;
+				return a.module === 'appfilter' ? -1 : 1;
+			});
+			done(extra);
+		}
+		new XHR().get("<%=url('admin/services/oaf/api/app_filter/get_filter_rules')%>", {}, function(x, data) {
+			var rows = (data && Array.isArray(data.data)) ? data.data : [];
+			for (var j = 0; j < rows.length; j++) {
+				var rule = rows[j] || {};
+				if (!behavior_rule_applies_to_mac(rule, target_mac)) continue;
+				if (known['appfilter:' + String(rule.id || '')]) continue;
+				extra.push(behavior_build_supplement('appfilter', rule));
+			}
+			finish();
+		});
+		new XHR().get("<%=url('admin/services/oaf/api/mac_filter/get_mac_filter_rules')%>", {}, function(x, data) {
+			var rows = (data && Array.isArray(data.data)) ? data.data : [];
+			for (var k = 0; k < rows.length; k++) {
+				var rule = rows[k] || {};
+				if (!behavior_rule_applies_to_mac(rule, target_mac)) continue;
+				if (known['macfilter:' + String(rule.id || '')]) continue;
+				extra.push(behavior_build_supplement('macfilter', rule));
+			}
+			finish();
+		});
+	}
+
 	function render_behavior_rule_table(rule_list) {
 		var tbody = document.getElementById('behavior_rule_tbody');
 		if (!tbody) return;
 		if (!Array.isArray(rule_list) || rule_list.length === 0) {
-			tbody.innerHTML = '<tr class="tr"><td class="td" colspan="4"><div class="oaf-empty-state">' +
+			tbody.innerHTML = '<tr class="tr"><td class="td" colspan="5"><div class="oaf-empty-state">' +
 				'<span class="oaf-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h8"/></svg></span>' +
 				'<span class="oaf-empty-text"><%:No rules are applied to this device yet. Add one in App Filter or Internet Control.%></span>' +
+				'<div class="oaf-empty-actions">' +
 				'<button type="button" class="oaf-empty-action" onclick="window.location.href=\'<%=url("admin/services/oaf/app_filter")%>\'"><%:Go to App Filter%></button>' +
-				'</div></td></tr>';
+				'<button type="button" class="oaf-empty-action" onclick="window.location.href=\'<%=url("admin/services/oaf/mac_filter")%>\'"><%:Go to Access Control%></button>' +
+				'</div></div></td></tr>';
 			return;
 		}
 		var html = '';
 		for (var i = 0; i < rule_list.length; i++) {
 			var item = rule_list[i] || {};
 			html += '<tr class="tr">';
-			html += '<td class="td">' + format_behavior_module(item) + '</td>';
-			html += '<td class="td">' + format_behavior_condition(item) + '</td>';
-			html += '<td class="td">' + format_behavior_today_status(item) + '</td>';
-			html += '<td class="td">' + format_behavior_permission(item) + '</td>';
+			html += '<td class="td" data-label="<%:Function Module%>">' + format_behavior_module(item) + '</td>';
+			html += '<td class="td" data-label="<%:Effective Condition%>">' + format_behavior_condition(item) + '</td>';
+			html += '<td class="td" data-label="<%:Today's Status%>">' + format_behavior_today_status(item) + '</td>';
+			html += '<td class="td" data-label="<%:Internet Permission%>">' + format_behavior_permission(item) + '</td>';
+			html += '<td class="td oaf-behavior-action-cell">' + format_behavior_action(item) + '</td>';
 			html += '</tr>';
 		}
 		tbody.innerHTML = html;
@@ -1553,12 +1662,17 @@
 		var tbody = document.getElementById('behavior_rule_tbody');
 		render_behavior_whitelist_hint({});
 		if (tbody) {
-			tbody.innerHTML = '<tr class="tr"><td class="td" colspan="4" style="text-align:center;"><%:Loading...%></td></tr>';
+			tbody.innerHTML = '<tr class="tr"><td class="td" colspan="5" style="text-align:center;"><%:Loading...%></td></tr>';
 		}
 		new XHR().get("<%=url('admin/services/oaf/api/get_user_parental_control_rules')%>", {mac: mac}, function(x, data) {
 			var list = (data && Array.isArray(data.list)) ? data.list : [];
 			render_behavior_whitelist_hint(data || {});
 			render_behavior_rule_table(list);
+			behavior_collect_supplement(list, mac, function(extra) {
+				if (extra.length > 0) {
+					render_behavior_rule_table(list.concat(extra));
+				}
+			});
 		});
 	}
 
@@ -1609,6 +1723,10 @@
 		if (tabId === 'tab-visit-records') {
 			startVisitAutoRefresh();
 			loadVisitListData(visit_cur_page);
+		}
+		if (tabId === 'tab-online-offline-records') {
+			stopVisitAutoRefresh();
+			loadOnlineOfflineRecords();
 		}
 		if (tabId === 'tab-traffic-statistics') {
 			stopVisitAutoRefresh();
@@ -2112,7 +2230,7 @@
 				<li class="tab-item" onclick="showTabContent('tab-app-duration', this)"><%:App Statistics%></li>
 				<li class="tab-item" onclick="showTabContent('tab-traffic-statistics', this)"><%:Today Traffic%></li>
 				<li class="tab-item" onclick="showTabContent('tab-app-ranking', this)"><%:Today Top Apps%></li>
-				<li class="tab-item" onclick="showTabContent('tab-online-offline-records', this)" style="display:none"><%:Online/Offline Records%></li>
+				<li class="tab-item" onclick="showTabContent('tab-online-offline-records', this)"><%:Online/Offline Records%></li>
 				<li class="tab-item" onclick="showTabContent('tab-visit-records', this)"><%:APP Access Records%></li>
 				<li class="tab-item" onclick="showTabContent('tab-url-records', this)" data-tab="url_records"><%:URL Access Records%></li>
 				<li class="tab-item" onclick="showTabContent('tab-url-lists', this)" data-tab="url_lists"><%:URL Black/White List%></li>
@@ -2184,11 +2302,12 @@
 								<th class="th"><%:Effective Condition%></th>
 								<th class="th"><%:Today's Status%></th>
 								<th class="th"><%:Internet Permission%></th>
+								<th class="th oaf-behavior-action-th"><%:Actions%></th>
 							</tr>
 						</thead>
 						<tbody id="behavior_rule_tbody">
 							<tr class="tr">
-								<td class="td" colspan="4" style="text-align: center;"><%:Collecting data...%></td>
+								<td class="td" colspan="5" style="text-align: center;"><%:Collecting data...%></td>
 							</tr>
 						</tbody>
 					</table>
@@ -2214,7 +2333,7 @@
 				</div>
 			</div>
 
-			<div id="tab-online-offline-records" class="tab-body" style="display:none">
+			<div id="tab-online-offline-records" class="tab-body">
 				<div style="padding: 20px;">
 					<table class="table cbi-section-table user-basic-info-table" style="width: 100%;">
 						<thead>
@@ -2361,6 +2480,10 @@
 		fill: currentColor;
 		display: block;
 	}
+
+	/* 中文“返回”只有两个字，窄屏下曾被压成竖排，禁止换行并禁止收缩 */
+	.detail-back-link span { white-space: nowrap !important; }
+	.detail-back-link { flex: 0 0 auto; }
 
 	.detail-back-link:hover {
 		background: var(--background-color-low, #f5f5f5);
@@ -2735,6 +2858,142 @@
 	[data-darkmode="true"] .url-record-action-normal { color: #6ce9a6; /* background: rgba(6, 118, 71, .2); */ }
 	[data-darkmode="true"] .url-record-action-blocked { color: #fda29b; /* background: rgba(217, 45, 32, .18); */ }
 	[data-darkmode="true"] .url-record-action-allowed { color: #84caff; /* background: rgba(23, 92, 211, .22); */ }
+
+	/* ---- 行为规则表：编辑入口与未生效状态 ---- */
+	.behavior-rule-table .oaf-behavior-action-th,
+	.behavior-rule-table .oaf-behavior-action-cell {
+		width: 92px;
+		min-width: 92px;
+		white-space: nowrap;
+		text-align: right;
+	}
+	.behavior-edit-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 32px;
+		padding: 0 14px;
+		border: 1px solid var(--border-color-medium, #d0d5dd);
+		border-radius: 6px;
+		background: var(--background-color-high, #fff);
+		color: #344054;
+		font-size: 13px;
+		line-height: 1;
+		text-decoration: none;
+	}
+	.behavior-edit-btn:hover {
+		border-color: var(--primary-color, #5e72e4);
+		color: var(--primary-color, #5e72e4);
+	}
+	.behavior-status-pending { color: #b54708; font-weight: 500; }
+	[data-darkmode="true"] .behavior-edit-btn { color: #e5e7eb; }
+	[data-darkmode="true"] .behavior-status-pending { color: #fdb022; }
+	.oaf-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+
+	/* 769–1199px：argon 在这个区间把表格转成 flex 卡片并隐藏表头，
+	   五列被均分成 132px、生效条件挤成三行；这里恢复真正的表格布局 */
+	@media (min-width: 769px) and (max-width: 1199px) {
+		.behavior-rule-table { display: table !important; table-layout: auto; width: 100% !important; }
+		.behavior-rule-table thead { display: table-header-group !important; }
+		.behavior-rule-table tbody { display: table-row-group !important; }
+		.behavior-rule-table tr.tr { display: table-row !important; }
+		.behavior-rule-table thead .th { display: table-cell !important; width: auto; }
+		.behavior-rule-table tbody .td { display: table-cell !important; width: auto; }
+		.behavior-rule-table thead .oaf-behavior-action-th,
+		.behavior-rule-table tbody .oaf-behavior-action-cell { width: 92px !important; }
+		/* 模块名与状态列不给压死：否则「PROBE-TMP」「应用受限」会被拆成两行 */
+		.behavior-rule-table thead .th:nth-child(1),
+		.behavior-rule-table tbody .td:nth-child(1) { min-width: 132px; }
+		.behavior-rule-table thead .th:nth-child(3),
+		.behavior-rule-table tbody .td:nth-child(3),
+		.behavior-rule-table thead .th:nth-child(4),
+		.behavior-rule-table tbody .td:nth-child(4) { white-space: nowrap; }
+	}
+
+	/* 手机端：行为规则表改为卡片，避免五列在 390px 下挤成一列字 */
+	@media (max-width: 768px) {
+		.behavior-rule-table thead { display: none; }
+		.behavior-rule-table,
+		.behavior-rule-table tbody,
+		.behavior-rule-table tr,
+		.behavior-rule-table td {
+			display: block;
+			width: 100%;
+			box-sizing: border-box;
+		}
+		.behavior-rule-table tr.tr {
+			border: 1px solid var(--border-color-low, #e4e7ec);
+			border-radius: 8px;
+			padding: 12px;
+			margin-bottom: 10px;
+		}
+		.behavior-rule-table td.td {
+			border: 0;
+			padding: 0;
+			text-align: left;
+		}
+		.behavior-rule-table td.td + td.td { margin-top: 10px; }
+		.behavior-rule-table td.td[data-label]::before {
+			content: attr(data-label);
+			display: block;
+			margin-bottom: 3px;
+			font-size: 12px;
+			font-weight: 500;
+			color: #667085;
+		}
+		.behavior-rule-table .oaf-behavior-action-cell {
+			width: 100%;
+			min-width: 0;
+			margin-top: 12px;
+			text-align: left;
+		}
+		.behavior-edit-btn { min-height: 40px; padding: 0 18px; }
+	}
+
+	/* argon 在 ≤1152px 会把 .table/.tr/.td 全部改成 block/flex 卡片，
+	   并且全局把 .tr.table-titles 设成 display:none（桌面也一样）。
+	   结果详情页「访问记录 / URL 记录 / URL 黑白名单 / 上下线记录」四张表
+	   没有表头、表头与数据列宽还对不上。这里在平板/桌面恢复成真表格；
+	   手机端（≤768）仍走卡片化。 */
+	@media (min-width: 769px) {
+		#tab-visit-records table,
+		#tab-url-records table,
+		#tab-url-lists table,
+		#tab-online-offline-records table { display: table !important; width: 100% !important; }
+		#tab-visit-records table > thead,
+		#tab-url-records table > thead,
+		#tab-url-lists table > thead,
+		#tab-online-offline-records table > thead { display: table-header-group !important; }
+		#tab-visit-records table > tbody,
+		#tab-url-records table > tbody,
+		#tab-url-lists table > tbody,
+		#tab-online-offline-records table > tbody { display: table-row-group !important; }
+		#tab-visit-records table tr,
+		#tab-url-records table tr,
+		#tab-url-lists table tr,
+		#tab-online-offline-records table tr { display: table-row !important; }
+		#tab-visit-records table th,
+		#tab-visit-records table td,
+		#tab-url-records table th,
+		#tab-url-records table td,
+		#tab-url-lists table th,
+		#tab-url-lists table td,
+		#tab-online-offline-records table th,
+		#tab-online-offline-records table td {
+			display: table-cell !important;
+			text-align: left !important;
+			vertical-align: middle;
+		}
+		#tab-online-offline-records table th {
+			padding: 10px 14px;
+			border-bottom: 1px solid var(--border-color-low, #eaecf0);
+			background: var(--background-color-low, #f9fafb);
+			color: var(--text-color-medium, #475467);
+			font-size: 12px;
+			font-weight: 600;
+			white-space: nowrap;
+		}
+	}
 </style>
 
 <script type="text/javascript">
@@ -2745,3 +3004,5 @@
 		}
 	}
 </script>
+
+

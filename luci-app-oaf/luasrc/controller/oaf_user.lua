@@ -302,6 +302,22 @@ function get_user_parental_control_rules()
 	end
 end
 
+-- 终端详情页「上下线记录」：转发到 oafd 的 get_online_offline_records。
+-- 该 entry 之前只有路由没有实现，调用必然 404/500，详情页记录永远为空。
+function get_online_offline_records()
+	luci.http.prepare_content("application/json")
+
+	local mac = luci.http.formvalue("mac") or ""
+	mac = tostring(mac):gsub("^%s+", ""):gsub("%s+$", ""):upper()
+
+	local resp_obj = call_fwx_common("get_online_offline_records", { mac = mac })
+	if resp_obj and resp_obj.code == 2000 and resp_obj.data then
+		luci.http.write_json(resp_obj.data)
+	else
+		luci.http.write_json({ mac = mac, records = {}, count = 0 })
+	end
+end
+
 function get_oaf_status()
 	local json = require "luci.jsonc"
 	luci.http.prepare_content("application/json")
@@ -476,14 +492,40 @@ end
 function add_url_list()
 	local utl = require "luci.util"
 	luci.http.prepare_content("application/json")
+	local mac = luci.http.formvalue("mac") or ""
+	local url = luci.http.formvalue("url") or ""
+	local ntype = luci.http.formvalue("type") or ""
 	local req = { api = "add_url_list", data = {
-		mac = luci.http.formvalue("mac") or "",
-		url = luci.http.formvalue("url") or "",
-		type = luci.http.formvalue("type") or ""
+		mac = mac,
+		url = url,
+		type = ntype
 	}}
+
+	-- C 端只在“同类型已存在、同时删掉对立条目”时回 switched，
+	-- black -> white 这种常规切换不带该字段，前端“已移动”提示就不会出现。
+	-- 这里用调用前的名单补齐（只多一次只读 ubus 调用）。
+	local prev_type = ""
+	local list_resp = utl.ubus("fwx", "common", { api = "get_url_list", data = { mac = mac } })
+	if list_resp and (list_resp.code == 2000 or list_resp.code == 0)
+		and type(list_resp.data) == "table" and type(list_resp.data.list) == "table" then
+		local target = string.lower(url)
+		for _, entry in ipairs(list_resp.data.list) do
+			if type(entry) == "table" and string.lower(entry.url or "") == target then
+				prev_type = entry.type or ""
+				break
+			end
+		end
+	end
+
 	local resp = utl.ubus("fwx", "common", req)
 	if resp and (resp.code == 2000 or resp.code == 0) then
-		luci.http.write_json({code = 0, data = resp.data or {}})
+		local out = (type(resp.data) == "table") and resp.data or {}
+		if prev_type ~= "" and prev_type ~= ntype and not out.switched then
+			out.switched = 1
+			out.from_type = prev_type
+			out.to_type = ntype
+		end
+		luci.http.write_json({code = 0, data = out})
 	else
 		luci.http.write_json({code = 1, message = "failed", data = {}})
 	end

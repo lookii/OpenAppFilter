@@ -898,6 +898,11 @@ struct json_object *fwx_api_add_url_list(struct json_object *req_obj)
         uci_free_context(ctx);
 
         url_record_send_kernel("add_url_list", mac, url, type);
+
+        /* A brand-new entry that replaced the opposite type is also a switch:
+         * without this the caller never learns the item moved lists. */
+        if (removed > 0)
+            switched = 1;
     }
 
     if (!switched)

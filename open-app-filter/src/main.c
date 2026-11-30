@@ -338,6 +338,9 @@ void daily_archive_handle(void){
             LOG_INFO("date changed, need to archive\n");
             
             check_and_archive_all_clients();
+            /* Online/offline events are kept in memory only; flush them to
+             * client_data/<mac>/stats/online_offline_<date>.json once a day. */
+            archive_and_save_online_offline_records();
         }
         else{
             LOG_INFO("date not changed, no need to archive\n");

@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 #include <libubox/uloop.h>
 #include <libubox/utils.h>
@@ -193,7 +194,10 @@ struct json_object *fwx_api_get_filter_rules(struct json_object *req_obj) {
         // Get id - required field
         const char *id_str = get_option_value(s, "id");
         if (!id_str) {
-            LOG_ERROR("Failed to get id for rule %s, skipping\n", s->e.name);
+            /* Sections left over from the 7.0 layout have no id; they are
+             * migrated/ignored, not an error. Logging this at ERROR level used
+             * to emit one line per section on every list request. */
+            LOG_DEBUG("Skip legacy rule section without id: %s\n", s->e.name);
             continue;
         }
 
@@ -524,15 +528,14 @@ struct json_object *fwx_api_update_filter_rule(struct json_object *req_obj) {
     }
     
 
-    snprintf(buf, sizeof(buf), "appfilter.@rule[%d].time_rule", index);
-    fwx_uci_delete(uci_ctx, buf);
-    
-    snprintf(buf, sizeof(buf), "appfilter.@rule[%d].app_id", index);
-    fwx_uci_delete(uci_ctx, buf);
-    
-
+    /* Only rewrite the lists that the request actually carries. A partial
+     * update (e.g. the list-page switch posting {id, enabled}) must not wipe
+     * the rule's time window or application list. */
     struct json_object *time_rules_obj = json_object_object_get(req_obj, "time_rules");
     if (time_rules_obj) {
+        snprintf(buf, sizeof(buf), "appfilter.@rule[%d].time_rule", index);
+        fwx_uci_delete(uci_ctx, buf);
+
         int time_rules_len = json_object_array_length(time_rules_obj);
         for (i = 0; i < time_rules_len; i++) {
             struct json_object *time_rule_obj = json_object_array_get_idx(time_rules_obj, i);
@@ -566,6 +569,9 @@ struct json_object *fwx_api_update_filter_rule(struct json_object *req_obj) {
 
     struct json_object *app_ids_obj = json_object_object_get(req_obj, "app_ids");
     if (app_ids_obj) {
+        snprintf(buf, sizeof(buf), "appfilter.@rule[%d].app_id", index);
+        fwx_uci_delete(uci_ctx, buf);
+
         int app_ids_len = json_object_array_length(app_ids_obj);
         for (i = 0; i < app_ids_len; i++) {
             struct json_object *app_id_obj = json_object_array_get_idx(app_ids_obj, i);
@@ -792,7 +798,7 @@ struct json_object *fwx_api_del_appfilter_whitelist(struct json_object *req_obj)
     int num = fwx_uci_get_list_num(uci_ctx, "appfilter_whitelist", "whitelist_mac");
     for (i = 0; i < num; i++) {
         fwx_uci_get_array_value(uci_ctx, "appfilter_whitelist.@whitelist_mac[%d].mac", i, mac_str, sizeof(mac_str));
-        if (strcmp(mac_str, json_object_get_string(mac_obj)) == 0) {
+        if (strcasecmp(mac_str, json_object_get_string(mac_obj)) == 0) {
             LOG_DEBUG("delete appfilter_whitelist_mac[%d]\n", i);
             char buf[128] = {0};
             sprintf(buf, "appfilter_whitelist.@whitelist_mac[%d]", i);
@@ -879,6 +885,10 @@ struct json_object *fwx_api_set_app_filter_adv(struct json_object *req_obj) {
     int enable_value = json_object_get_int(enable_obj);
     fwx_uci_set_int_value(uci_ctx, "fwx.appfilter.enable", enable_value);
     fwx_uci_commit(uci_ctx, "fwx");
+
+    /* Apply to the kernel right away; relying on rule_manager's 10s poll made
+     * the switch look like it did nothing. */
+    update_fwx_proc_u32_value("appfilter_enable", enable_value ? 1 : 0);
 
     set_state_file(APPFILTER_RULES_STATE_FILE);
     uci_free_context(uci_ctx);

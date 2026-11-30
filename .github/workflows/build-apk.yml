@@ -12,15 +12,15 @@ on:
       luci_ver:
         description: 'luci-app-oaf 版本号'
         required: false
-        default: '7.1.0'
+        default: '7.1.1'
       appfilter_ver:
         description: 'appfilter 版本号'
         required: false
-        default: '7.1.0'
+        default: '7.1.1'
       kmod_ver:
         description: 'kmod-oaf 版本号'
         required: false
-        default: '6.12.112.7.1.0'
+        default: '6.12.112.7.1.1'
       publish_release:
         description: '同时发布 GitHub Release'
         required: false
@@ -93,9 +93,9 @@ jobs:
 
       - name: 编译 + 打包
         env:
-          LUCI_VER: ${{ inputs.luci_ver || '7.1.0' }}
-          APPFILTER_VER: ${{ inputs.appfilter_ver || '7.1.0' }}
-          KMOD_VER: ${{ inputs.kmod_ver || '6.12.112.7.1.0' }}
+          LUCI_VER: ${{ inputs.luci_ver || '7.1.1' }}
+          APPFILTER_VER: ${{ inputs.appfilter_ver || '7.1.1' }}
+          KMOD_VER: ${{ inputs.kmod_ver || '6.12.112.7.1.1' }}
         run: |
           chmod +x scripts/build-with-sdk.sh
           ./scripts/build-with-sdk.sh \
@@ -133,7 +133,11 @@ jobs:
           body: |
             基于 OpenWrt 25.12.6 官方 SDK (linux-6.12.112) 自动编译。
             适用于 iStoreOS 25.12.6 / x86_64；内核模块 vermagic 与该内核绑定。
-            安装说明见仓库 docs/INSTALL.md。
+
+            **安装顺序**：appfilter → kmod-oaf → luci-app-oaf → luci-i18n-oaf-zh-cn
+            详见仓库 `docs/INSTALL.md`，版本变更见 `CHANGELOG.md`。
+
+            产物：`appfilter`、`kmod-oaf`、`luci-app-oaf`、`luci-i18n-oaf-zh-cn` 四个 apk 及 `SHA256SUMS`。
           files: |
             out/*.apk
             out/SHA256SUMS

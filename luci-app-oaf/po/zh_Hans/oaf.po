@@ -548,14 +548,14 @@ msgid "You can download the App feature library from the website(www.openappfilt
 msgstr "可以通过OAF官网(www.openappfilter.com)下载最新特征库，注意下载后需要先解压然后选择.bin格式的文件升级。"
 
 msgid "QUIC Protocol"
-msgstr "QUIC协议"
+msgstr "QUIC 协议"
 
 
 msgid "Filter the QUIC protocol"
-msgstr "过滤QUIC协议"
+msgstr "过滤 QUIC 协议"
 
 msgid "Some Apps use encrypted QUIC protocol, which cannot be distinguished for filtering, Such as Youtube, Instagram, etc. For better filtering results, you can try disabling the QUIC protocol."
-msgstr "部分应用采用了加密的QUIC协议，无法区分实现完全过滤，比如淘宝、京东等，如需要达到更好的效果，可尝试禁用QUIC协议。"
+msgstr "部分应用采用了加密的 QUIC 协议，无法区分实现完全过滤，比如淘宝、京东等，如需要达到更好的效果，可尝试禁用 QUIC 协议。"
 
 msgid "Total"
 msgstr "总计"
@@ -1439,7 +1439,7 @@ msgid "Failed to update rule"
 msgstr "更新规则失败"
 
 msgid "Filter QUIC"
-msgstr "过滤QUIC协议"
+msgstr "过滤 QUIC 协议"
 
 msgid "Flow (MB)"
 msgstr "流量（MB）"
@@ -1541,7 +1541,7 @@ msgid "Single User"
 msgstr "单个用户"
 
 msgid "Some apps need QUIC disabled to take effect, such as taobao, youtube, etc. This may also affect other apps. Please choose this switch according to actual conditions."
-msgstr "少部分应用需要禁用QUIC协议才会有效果，比如taobao,youtube等，注意也可能影响其他应用，根据实际情况选择开关"
+msgstr "少部分应用需要禁用 QUIC 协议才会有效果，比如淘宝、YouTube 等，注意也可能影响其他应用，根据实际情况选择开关"
 
 msgid "T"
 msgstr "时间"
@@ -2302,3 +2302,12 @@ msgstr "APP访问记录"
 
 msgid "Apply"
 msgstr "应用"
+
+msgid "Not in effect now"
+msgstr "当前未生效"
+
+msgid "Go to Access Control"
+msgstr "前往上网控制"
+
+msgid "Back to Device Detail"
+msgstr "返回终端详情"

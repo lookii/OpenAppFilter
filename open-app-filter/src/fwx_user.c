@@ -2432,8 +2432,13 @@ void update_client_online_status(void)
             node->online_time = now;
             reset_online_session_stat(node, now);
             node->session_online_recorded = 0;
+            add_online_offline_record(node, 0, now, 0);
         } else if (was_online && !is_online) {
+            unsigned long long session_len = 0;
             node->offline_time = now;
+            if (node->online_time > 0 && now > node->online_time)
+                session_len = (unsigned long long)(now - node->online_time);
+            add_online_offline_record(node, 1, now, session_len);
             if (node->session_online_recorded) {
                 add_user_record(node, 1, now);
             }
@@ -3193,7 +3198,14 @@ static u_int32_t get_today_start_timestamp_from_ts(u_int32_t timestamp) {
 }
 
 
+/* Cap the in-memory list; entries older than the archived day are dropped
+ * anyway, this only guards against a client that flaps all day. */
+#define MAX_ONLINE_OFFLINE_RECORDS 200
+
 void add_online_offline_record(client_node_t *client, int type, u_int32_t timestamp, unsigned long long duration) {
+    struct list_head *pos, *tmp;
+    int kept = 0;
+
     if (!client)
         return;
     
@@ -3209,6 +3221,15 @@ void add_online_offline_record(client_node_t *client, int type, u_int32_t timest
     
 
     list_add(&record->record, &client->online_offline_records);
+
+    /* list_add() prepends, so the head holds the newest entry: keep the first
+     * MAX_ONLINE_OFFLINE_RECORDS and free the rest. */
+    list_for_each_safe(pos, tmp, &client->online_offline_records) {
+        if (++kept <= MAX_ONLINE_OFFLINE_RECORDS)
+            continue;
+        list_del(pos);
+        free(list_entry(pos, online_offline_record_t, record));
+    }
     
     LOG_DEBUG("Added %s record for client %s at timestamp %u, duration: %llu seconds\n",
              type == 0 ? "online" : "offline", client->mac, timestamp, duration);

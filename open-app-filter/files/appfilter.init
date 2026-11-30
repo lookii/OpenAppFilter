@@ -8,6 +8,37 @@ FWXD_BIN="/usr/bin/oafd"
 CUSTOM_FEATURE_FILE="/etc/fwxd/custom_feature.cfg"
 LEGACY_CUSTOM_FEATURE_FILE="/etc/custom_feature.cfg"
 
+# 7.0.x 的 appfilter 配置里，规则段叫 "config rule 'rule'" 且没有 id。
+# 这类段 oafd 会整段跳过，但每次拉规则列表都要重新解析并写一条错误日志，
+# 因此在服务启动时做一次性清理，先备份再删除。
+migrate_legacy_appfilter_rules()
+{
+	local cfg="/etc/config/appfilter"
+	local section found=0
+
+	[ -f "$cfg" ] || return
+
+	for section in $(uci show appfilter 2>/dev/null | sed -n 's/^appfilter\.\([^.]*\)=rule$/\1/p'); do
+		if ! uci -q get "appfilter.$section.id" >/dev/null 2>&1; then
+			found=1
+			break
+		fi
+	done
+
+	[ "$found" = "1" ] || return
+
+	[ -f "$cfg.legacy-backup" ] || cp -f "$cfg" "$cfg.legacy-backup"
+
+	for section in $(uci show appfilter 2>/dev/null | sed -n 's/^appfilter\.\([^.]*\)=rule$/\1/p'); do
+		if ! uci -q get "appfilter.$section.id" >/dev/null 2>&1; then
+			uci -q delete "appfilter.$section"
+		fi
+	done
+	uci -q commit appfilter
+
+	logger -t oaf "legacy appfilter rule sections removed, backup: $cfg.legacy-backup"
+}
+
 ensure_config_file()
 {
 	local file="$1"
@@ -87,6 +118,15 @@ stop_service(){
 
 start_service(){
 	ensure_default_configs
+	migrate_legacy_appfilter_rules
+
+	# 每次启动都要求 rule_manager 全量重建内核规则。状态文件为 0 时它不会
+	# 重新下发，一旦内核表被清空就会出现"界面有规则、实际不拦"的情况。
+	for state_file in /tmp/appfilter_rules_state /tmp/macfilter_rules_state \
+	                  /tmp/appfilter_whitelist_state /tmp/macfilter_whitelist_state \
+	                  /tmp/record_whitelist_state; do
+		echo 1 > "$state_file" 2>/dev/null
+	done
 
 	lsmod |grep "oaf" >/dev/null
 	if [ $? -ne 0 ];then

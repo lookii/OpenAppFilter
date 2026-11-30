@@ -42,6 +42,12 @@
         max-width: 100%;
         min-width: 0;
     }
+    /* 平板横屏：固定 340px 侧栏会把主区压到 470px 以内，顶部四张统计卡
+       放不下，第四张被裁掉；「App 时长统计」标题也会折成两行。 */
+    @media (min-width: 769px) and (max-width: 1119px) {
+        .dash { grid-template-columns: minmax(0, 1fr); }
+        .top-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     .dash > * {
         min-width: 0;
     }

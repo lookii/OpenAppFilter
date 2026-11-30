@@ -90,8 +90,14 @@ def main():
        or '$(INSTALL_BIN) ./files/hnat.sh' in am)
 
     # --- 版本 ---
-    ck('LuCI Makefile 7.1.0', 'PKG_VERSION:=7.1.0' in lm)
-    ck('appfilter Makefile 7.1.0', 'PKG_VERSION:=7.1.0' in am)
+    compat = read('luci-app-oaf/luasrc/controller/oaf_compat.lua') or ''
+    repair = read('luci-app-oaf/root/usr/lib/luci-app-oaf/repair-quickstart.sh') or ''
+    pinst = read('scripts/pkg-scripts/luci-app-oaf/post-install') or ''
+    ck('旧入口兼容控制器', 'admin' in compat and 'appfilter' in compat and 'services\", \"oaf' in compat.replace('admin\", \"services\", \"oaf', 'services\", \"oaf'))
+    ck('quickstart 修复脚本', 'services/appfilter' in repair and 'services/oaf' in repair)
+    ck('post-install 调用修复脚本', 'repair-quickstart.sh' in pinst)
+    ck('LuCI Makefile 7.1.1', 'PKG_VERSION:=7.1.1' in lm)
+    ck('appfilter Makefile 7.1.1', 'PKG_VERSION:=7.1.1' in am)
 
     # --- CSS 花括号配平 ---
     ck('common.css 花括号配平', css.count('{') == css.count('}'))

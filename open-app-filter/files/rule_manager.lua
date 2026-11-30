@@ -9,7 +9,7 @@ if not has_jsonc then
     jsonc = nil
 end
 
-local CHECK_INTERVAL = 10  
+local CHECK_INTERVAL = 3  -- 轮询间隔（秒）：2-3s 内可感知规则变更，避免状态滞后
 local LOG_FILE = "/tmp/log/rule_manager.log" 
 local SINGLE_MAC_FILTER_RULE_ID = 101  
 local BLACKLIST_MAC_FILTER_RULE_ID = 102

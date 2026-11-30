@@ -7992,17 +7992,24 @@ struct json_object *fwx_api_set_record_base(struct json_object *req_obj) {
     }
 
     int enable = 0, record_time = 0, app_valid_time = 0;
+    int has_enable = 0, has_record_time = 0, has_app_valid_time = 0;
     const char *history_data_size = NULL;
     const char *history_data_path = NULL;
     const char *base_data_path = NULL;
     const char *terminal_data_path = NULL;
     struct json_object *v;
-    if (req_obj && json_object_object_get_ex(req_obj, "enable", &v) && v)
+    if (req_obj && json_object_object_get_ex(req_obj, "enable", &v) && v) {
         enable = json_object_get_int(v);
-    if (req_obj && json_object_object_get_ex(req_obj, "record_time", &v) && v)
+        has_enable = 1;
+    }
+    if (req_obj && json_object_object_get_ex(req_obj, "record_time", &v) && v) {
         record_time = json_object_get_int(v);
-    if (req_obj && json_object_object_get_ex(req_obj, "app_valid_time", &v) && v)
+        has_record_time = 1;
+    }
+    if (req_obj && json_object_object_get_ex(req_obj, "app_valid_time", &v) && v) {
         app_valid_time = json_object_get_int(v);
+        has_app_valid_time = 1;
+    }
     if (req_obj && json_object_object_get_ex(req_obj, "history_data_size", &v) && v)
         history_data_size = json_object_get_string(v);
     if (req_obj && json_object_object_get_ex(req_obj, "history_data_path", &v) && v)
@@ -8026,6 +8033,21 @@ struct json_object *fwx_api_set_record_base(struct json_object *req_obj) {
             uci_free_context(ctx);
             return fwx_gen_api_response_data(API_CODE_ERROR, NULL);
         }
+    }
+
+    /* Partial updates are allowed: when the caller only changes record_time or
+     * app_valid_time, keep the stored paths instead of failing the whole call. */
+    char cur_history_path[256] = {0};
+    char cur_base_path[256] = {0};
+    if (!history_data_path || strlen(history_data_path) == 0) {
+        fwx_uci_get_value(ctx, "fwx.record.history_data_path", cur_history_path, sizeof(cur_history_path));
+        if (strlen(cur_history_path) > 0)
+            history_data_path = cur_history_path;
+    }
+    if (!base_data_path || strlen(base_data_path) == 0) {
+        fwx_uci_get_value(ctx, "fwx.record.base_data_path", cur_base_path, sizeof(cur_base_path));
+        if (strlen(cur_base_path) > 0)
+            base_data_path = cur_base_path;
     }
 
     if (!history_data_path || strlen(history_data_path) == 0) {
@@ -8064,12 +8086,18 @@ struct json_object *fwx_api_set_record_base(struct json_object *req_obj) {
     }
 
     char buf[16];
-    snprintf(buf, sizeof(buf), "%d", enable);
-    fwx_uci_set_value(ctx, "fwx.record.enable", buf);
-    snprintf(buf, sizeof(buf), "%d", record_time);
-    fwx_uci_set_value(ctx, "fwx.record.record_time", buf);
-    snprintf(buf, sizeof(buf), "%d", app_valid_time);
-    fwx_uci_set_value(ctx, "fwx.record.app_valid_time", buf);
+    if (has_enable) {
+        snprintf(buf, sizeof(buf), "%d", enable);
+        fwx_uci_set_value(ctx, "fwx.record.enable", buf);
+    }
+    if (has_record_time) {
+        snprintf(buf, sizeof(buf), "%d", record_time);
+        fwx_uci_set_value(ctx, "fwx.record.record_time", buf);
+    }
+    if (has_app_valid_time) {
+        snprintf(buf, sizeof(buf), "%d", app_valid_time);
+        fwx_uci_set_value(ctx, "fwx.record.app_valid_time", buf);
+    }
     
     if (history_data_size && strlen(history_data_size) > 0) {
         fwx_uci_set_value(ctx, "fwx.record.history_data_size", (char *)history_data_size);
@@ -8150,7 +8178,8 @@ struct json_object *fwx_api_set_record_base(struct json_object *req_obj) {
     
     uci_free_context(ctx);
 
-    update_fwx_proc_u32_value("record_enable", enable);
+    if (has_enable)
+        update_fwx_proc_u32_value("record_enable", enable ? 1 : 0);
     
 
     load_app_valid_time_config();
@@ -8538,6 +8567,35 @@ static int fwx_api_need_copyright(const char *api_name) {
     return api_name && strcmp(api_name, "class_list") == 0;
 }
 
+/* Cached result of "does the fwx_agent ubus object exist".
+ *   -1 = not probed yet, 0 = absent, 1 = present. */
+static int fwx_agent_is_present(void)
+{
+    static int cached = -1;
+    struct ubus_context *ctx;
+    uint32_t id = 0;
+
+    if (cached >= 0)
+        return cached;
+
+    ctx = ubus_ctx;
+    if (ctx) {
+        cached = (ubus_lookup_id(ctx, "fwx_agent", &id) == 0) ? 1 : 0;
+        return cached;
+    }
+
+    ctx = ubus_connect("/var/run/ubus/ubus.sock");
+    if (!ctx)
+        ctx = ubus_connect("/var/run/ubus.sock");
+    if (!ctx) {
+        cached = 0;
+        return cached;
+    }
+    cached = (ubus_lookup_id(ctx, "fwx_agent", &id) == 0) ? 1 : 0;
+    ubus_free(ctx);
+    return cached;
+}
+
 /*
  * Security fix (P0-1):
  * The old implementation interpolated the whole request JSON into a shell
@@ -8558,6 +8616,13 @@ static void fwx_forward_to_agent(struct json_object *req_obj)
     pid_t pid;
 
     if (!req_obj)
+        return;
+
+    /* fwx_agent is an optional companion daemon. When it is not installed,
+     * every write used to fork "ubus call fwx_agent forward ..." anyway, which
+     * printed "Command failed: Not found" to syslog for each request. Probe it
+     * once and cache the answer. */
+    if (!fwx_agent_is_present())
         return;
 
     req_str = json_object_to_json_string(req_obj);

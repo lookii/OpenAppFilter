@@ -1,4 +1,8 @@
 #!/bin/sh
+# 兼容 7.0 旧入口：修正 iStoreOS 首页里写死的 /admin/services/appfilter
+if [ -z "${IPKG_INSTROOT}" ] && [ -x /usr/lib/luci-app-oaf/repair-quickstart.sh ]; then
+	/usr/lib/luci-app-oaf/repair-quickstart.sh
+fi
 [ -n "${IPKG_INSTROOT}" ] || {
 	rm -f /tmp/luci-indexcache.*
 	rm -rf /tmp/luci-modulecache/

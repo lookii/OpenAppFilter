@@ -38,8 +38,8 @@ DEPS = {
                   'libpthread', 'libsqlite3-0', 'libubox20260213',
                   'libubus20251202', 'libuci-lua', 'libuci20250120'],
 }
-KMOD_VER_DEFAULT = '6.12.112.7.1.0'
-APPFILTER_VER_DEFAULT = '7.1.0'
+KMOD_VER_DEFAULT = '6.12.112.7.1.1'
+APPFILTER_VER_DEFAULT = '7.1.1'
 KERNEL_MOD_DIR = 'lib/modules/6.12.112'
 
 # 源码 files/ 下的文件 -> 包内路径, mode

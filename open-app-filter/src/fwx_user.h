@@ -210,6 +210,8 @@ daily_hourly_stat_t *get_today_stat(client_node_t *client);
 daily_hourly_stat_t *load_history_stat_from_file(client_node_t *client, u_int32_t date);
 void save_daily_stats_to_file(client_node_t *client, u_int32_t date);
 void check_and_archive_all_clients(void);
+void archive_and_save_online_offline_records(void);
+void add_online_offline_record(client_node_t *client, int type, u_int32_t timestamp, unsigned long long duration);
 u_int32_t get_today_start_timestamp(void);
 void update_daily_top_apps(client_node_t *client);
 daily_top_apps_stat_t *get_today_top_apps_stat(client_node_t *client);

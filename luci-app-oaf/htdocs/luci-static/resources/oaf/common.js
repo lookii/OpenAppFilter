@@ -773,6 +773,15 @@ window.validateNetmask = validateNetmask;
 
         if (filterBtn) filterBtn.addEventListener('click', openDrawer);
 
+        /* 抽屉打开时支持 Esc 关闭（原先只能点遮罩或“应用”） */
+        document.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'Escape' && ev.keyCode !== 27) return;
+            if (drawer && drawer.classList.contains('show')) {
+                ev.preventDefault();
+                closeDrawer();
+            }
+        });
+
         if (filtersWrap) {
             Array.prototype.forEach.call(filtersWrap.querySelectorAll('[data-filter]'), function (el) {
                 el.addEventListener('change', function () { emit(true); });

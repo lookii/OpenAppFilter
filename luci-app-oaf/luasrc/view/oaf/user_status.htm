@@ -124,10 +124,18 @@
 		}
 
 		function applyCapabilityColumnVisibility() {
+			var tableEl = document.getElementById('user_status_table');
 			var sessionHeaderEl = document.getElementById('session_count_header');
 			var loadingCellEl = document.getElementById('user_status_loading_cell');
+			/* 会话列由设备能力决定，用表格上的 class 统一控制显隐。
+			   不能只写内联 display:none —— 平板媒体查询里的
+			   `th { display: table-cell !important }` 会把它重新拉出来，
+			   造成表头 11 列、数据行 10 列错位。 */
+			if (tableEl) {
+				tableEl.classList.toggle('session-enabled', !!user_session_enable);
+			}
 			if (sessionHeaderEl) {
-				sessionHeaderEl.style.display = user_session_enable ? 'table-cell' : 'none';
+				sessionHeaderEl.setAttribute('aria-hidden', user_session_enable ? 'false' : 'true');
 			}
 			if (loadingCellEl) {
 				loadingCellEl.colSpan = 10 + (user_session_enable ? 1 : 0);
@@ -229,6 +237,16 @@
 		}
 
 		$(function() {
+			/* 弹窗挂到 body：argon 的 #maincontent 是 position:relative + z-index，
+			   弹窗留在内容区里会以内容区为定位参照，平板上看起来贴左/偏移。
+			   移成 body 直系后，fixed 一定相对视口居中。 */
+			['pcDetailModal', 'detailsModal', 'nicknameModal', 'modal'].forEach(function(id) {
+				var el = document.getElementById(id);
+				if (el && el.parentNode !== document.body) {
+					document.body.appendChild(el);
+				}
+			});
+
 			cur_page = 1;
 			bind_view_mode_events();
 			load_view_mode();
@@ -1270,7 +1288,7 @@
 				<th class="th user-col-down-rate">
 					<%:Down Rate%>
 				</th>
-				<th class="th user-col-sessions" id="session_count_header" style="display: none;">
+				<th class="th user-col-sessions" id="session_count_header">
 					<%:Sessions%>
 				</th>
 					<th class="th user-col-traffic" title="<%:Today Traffic%>">
@@ -1498,6 +1516,24 @@
 			font-weight: 600;
 		}
 
+		/* 弹窗内容宽度跟随视口：模板里写死了 880/750/400px，平板上会超出
+		   视口被裁掉左边，看起来像「弹窗靠左」。这里统一收口并水平居中。 */
+		#pcDetailModal,
+		#detailsModal,
+		#nicknameModal { box-sizing: border-box; padding: 12px; }
+		#pcDetailModal .modal-content,
+		#detailsModal .modal-content,
+		#nicknameModal .modal-content {
+			box-sizing: border-box;
+			margin: auto !important;
+			max-width: 92vw !important;
+			max-height: 90vh;
+		}
+		#pcDetailModal .modal-content { width: min(880px, 92vw) !important; }
+		#detailsModal .modal-content { width: min(750px, 92vw) !important; }
+		#nicknameModal .modal-content { width: min(400px, 92vw) !important; }
+		#pcDetailModal .pc-rule-detail { overflow-x: auto; }
+
 		.pc-rule-detail {
 			border: 1px solid var(--border-color-low, #e5e7eb);
 			border-radius: 6px;
@@ -1634,6 +1670,15 @@
 		text-align: left !important;
 	}
 
+	/* 会话列默认不显示，只有设备支持会话统计（/proc/net/fwx_user 存在）时，
+	   由 JS 给表格加 .session-enabled 才显示。选择器必须同时命中 th/td
+	   且特异性高于 `#user_status_table tbody .td{display:table-cell!important}`，
+	   否则表头隐藏了、单元格还在，整行会错位一列。 */
+	#user_status_table .th.user-col-sessions,
+	#user_status_table .td.user-col-sessions { display: none !important; }
+	#user_status_table.session-enabled .th.user-col-sessions,
+	#user_status_table.session-enabled .td.user-col-sessions { display: table-cell !important; }
+
 	#user_status_table .user-col-device { min-width: 140px; width: 15%; text-align: left !important; }
 	#user_status_table .user-col-ip { min-width: 96px; width: 8%; }
 	#user_status_table .user-col-up-rate { min-width: 76px; width: 7%; }
@@ -1652,6 +1697,61 @@
 		box-shadow: -6px 0 10px -8px rgba(16, 24, 40, .3);
 	}
 	#user_status_table .user-col-actions .cbi-button { margin-left: 0; }
+
+	/* 平板（769–1199）：argon 在 1024 附近把 tr 改成 flex 卡片，表头与单元格混排，
+	   右侧「应用/权限/状态」被切掉。这里恢复真表格 + 固定布局，并收起
+	   「上行/下行速率、上网时长」三列（详情页与卡片模式仍可查看），
+	   其余列按百分比压缩，保证这一区间不再出现横向滚动条。 */
+	@media (min-width: 769px) and (max-width: 1199px) {
+		#user_status_table {
+			display: table !important;
+			table-layout: fixed !important;
+			width: 100% !important;
+			min-width: 0 !important;
+		}
+		#user_status_table thead { display: table-header-group !important; }
+		#user_status_table tbody { display: table-row-group !important; }
+		#user_status_table tr.tr { display: table-row !important; }
+		#user_status_table th { display: table-cell !important; }
+		#user_status_table tbody .td { display: table-cell !important; }
+		#user_status_table .th,
+		#user_status_table .td {
+			padding-left: 9px !important;
+			padding-right: 9px !important;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		/* 次要列在平板收起，避免 11 列硬挤成横向滚动。
+		   th/td 都要命中且带 .th/.td 类提高特异性，否则 td 的
+		   display:table-cell !important 会让这一列「半个身子」留着。 */
+		#user_status_table .th.user-col-up-rate,
+		#user_status_table .td.user-col-up-rate,
+		#user_status_table .th.user-col-down-rate,
+		#user_status_table .td.user-col-down-rate,
+		#user_status_table .th.user-col-net-time,
+		#user_status_table .td.user-col-net-time { display: none !important; }
+
+		/* 固定布局下改由百分比分配，取消桌面端 min-width 的撑开效果。
+		   真实设备 1024 横屏时侧栏占 13rem，表格只有约 745px 可用，
+		   列宽按这个宽度定：IP/权限给足，操作列固定 146px 放两个按钮。 */
+		#user_status_table .user-col-device { min-width: 0 !important; width: auto !important; }
+		#user_status_table .user-col-ip { min-width: 0 !important; width: 12.5% !important; }
+		#user_status_table .user-col-sessions { min-width: 0 !important; width: 6% !important; }
+		#user_status_table .user-col-traffic { min-width: 0 !important; width: 11% !important; }
+		#user_status_table .user-col-apps { min-width: 0 !important; width: 11% !important; }
+		#user_status_table .user-col-permission { min-width: 0 !important; width: 14% !important; }
+		#user_status_table .user-col-status { min-width: 0 !important; width: 8% !important; }
+		#user_status_table .user-col-actions { min-width: 0 !important; width: 146px !important; }
+		#user_status_table .user-col-actions .cbi-button {
+			padding: 0 8px;
+			min-height: 30px;
+			font-size: 12px;
+			margin-right: 4px !important;
+		}
+		#user_status_table .user-device-mac { font-size: 11px; }
+		.user-table-wrapper { -webkit-overflow-scrolling: touch; overflow-x: hidden; }
+	}
 
 	#user_status_table .th,
 	#user_status_table .td {
@@ -1892,7 +1992,8 @@
 
 	.user-card-value {
 		text-align: right;
-		word-break: break-all;
+		overflow-wrap: break-word;
+		word-break: normal;
 		color: #0f172a;
 	}
 
@@ -2025,6 +2126,21 @@
 	}
 
 	@media (max-width: 480px) {
+		/* 两列网格在 390px 下每列仅约 161px，英文标签（Internet Permission 等）
+		   需要 104px 以上，必然被压成两行或截断；窄屏改为单列，一行一对。 */
+		#user_status_cards .user-card-body {
+			grid-template-columns: 1fr !important;
+			gap: 6px !important;
+		}
+		#user_status_cards .user-card-line:nth-child(1),
+		#user_status_cards .user-card-line:nth-child(2),
+		#user_status_cards .user-card-line:nth-child(3),
+		#user_status_cards .user-card-line:nth-child(4),
+		#user_status_cards .user-card-line:nth-child(5) {
+			grid-column: 1 / -1 !important;
+			grid-row: auto !important;
+		}
+
 		.user-card-line {
 			flex-wrap: nowrap;
 			align-items: center;
@@ -2032,16 +2148,21 @@
 		}
 
 		.user-card-label {
-			max-width: 46%;
-			white-space: nowrap;
-			overflow: hidden;
-			text-overflow: ellipsis;
+			flex: 0 0 auto;
+			max-width: 54%;
+			white-space: normal;
+			overflow: visible;
+			text-overflow: clip;
+			line-height: 1.35;
+			overflow-wrap: break-word;
 		}
 
 		.user-card-value {
-			flex: 1 1 auto;
+			flex: 1 1 0;
 			min-width: 0;
 			text-align: right;
+			overflow-wrap: break-word;
+			word-break: normal;
 		}
 	}
 

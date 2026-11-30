@@ -234,6 +234,16 @@ function delete_filter_rule()
 	
 	local rule_id = luci.http.formvalue("rule_id")
 	if not rule_id then
+		-- 与 add/update 保持一致：同时接受 data={"id":N} 形式，避免调用方两套参数
+		local data_str = luci.http.formvalue("data")
+		if data_str then
+			local ok, obj = pcall(json.parse, data_str)
+			if ok and type(obj) == "table" then
+				rule_id = obj.id or obj.rule_id
+			end
+		end
+	end
+	if not rule_id or rule_id == "" then
 		luci.http.write_json({code = 1, message = "Invalid rule_id"})
 		return
 	end

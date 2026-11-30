@@ -627,12 +627,14 @@
     #add-rule-modal {
         display: none;
         position: fixed;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
+        inset: 0;
+        box-sizing: border-box;
+        padding: 16px;
         background-color: rgba(0, 0, 0, 0.5);
         z-index: 10000;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
         justify-content: center;
         align-items: center;
     }
@@ -680,12 +682,29 @@
     #add-rule-modal .modal-content {
         box-sizing: border-box;
         width: 900px;
-        max-width: calc(100% - 24px);
-        max-height: calc(100vh - 24px);
+        max-width: 100%;
+        max-height: calc(100vh - 32px);
+        max-height: calc(100dvh - 32px);
+        margin: auto;
         background: var(--background-color-high, #fff);
         color: var(--text-color-high, #1f2937);
         border: 1px solid var(--border-color-low, #d1d5db);
         box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+    }
+
+    /* 平板与宽屏：对话框已挂到 body，按视口居中即可；底部操作条常驻可见。
+       之前为「避开左侧菜单」加的 padding-left:13rem 会让弹窗整体右移，已移除。 */
+    @media (min-width: 769px) {
+        #add-rule-modal { padding-left: 16px; }
+        #add-rule-modal .modal-actions {
+            position: sticky;
+            bottom: -20px;
+            z-index: 5;
+            margin-top: 16px;
+            padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+            background: var(--background-color-high, #fff);
+            border-top: 1px solid var(--border-color-low, #d1d5db);
+        }
     }
 
     #add-rule-modal .modal-content h3,
@@ -887,6 +906,16 @@ $(document).ready(function() {
     var allUsers = [];
     var pendingEditUserMacs = null; // 编辑态待回放的用户 MAC（归一化后），用于异步加载完成后恢复勾选
     var classList = [];
+    /* 供深链编辑使用：规则数组在闭包内，这里只暴露按 id 触发编辑的入口 */
+    window.oafDeepLinkEdit = function(wantId) {
+        for (var i = 0; i < rules.length; i++) {
+            if (String(rules[i].id) === String(wantId)) {
+                editRule(rules[i].id);
+                return true;
+            }
+        }
+        return false;
+    };
     var rules = []; // 规则列表
     var ruleFilter = { text: '', status: 'all' }; // P1-5 规则列表筛选状态
     var currentEditingRuleId = null; // 当前正在编辑的规则ID
@@ -1780,6 +1809,7 @@ $(document).ready(function() {
     }
     
     function editRule(ruleId) {
+        oafEnsureModalOnBody();
         console.log('editRule called with ruleId:', ruleId, 'type:', typeof ruleId);
         var rule = rules.find(function(r) { return r.id === ruleId; });
         if (!rule) {
@@ -2397,10 +2427,8 @@ $(document).ready(function() {
         
         var ruleName = $('#rule-name').val().trim();
         if (!ruleName) {
-            if (typeof showCommonModal === 'function') {
-                showCommonModal(_PleaseEnterRuleName, 1500);
-            } else {
-                alert(_PleaseEnterRuleName);
+            if (typeof oafToast === 'function') {
+                oafToast(_PleaseEnterRuleName, true, 2200);
             }
             $('#rule-name').focus();
             return false;
@@ -2416,10 +2444,8 @@ $(document).ready(function() {
             userMacs = (Array.isArray(selectedUsers) ? selectedUsers : [selectedUsers])
                 .filter(function(m) { return m && m !== ''; });
             if (userMacs.length === 0) {
-                if (typeof showCommonModal === 'function') {
-                    showCommonModal(_PleaseSelectUser, 1500);
-                } else {
-                    alert(_PleaseSelectUser);
+                if (typeof oafToast === 'function') {
+                    oafToast(_PleaseSelectUser, true, 2200);
                 }
                 $('#rule-user input[type="checkbox"]').first().trigger('focus');
                 return false;
@@ -2451,10 +2477,8 @@ $(document).ready(function() {
         });
         
         if (timeRules.length === 0) {
-            if (typeof showCommonModal === 'function') {
-                showCommonModal(_PleaseAddTimeRule, 1500);
-            } else {
-                alert(_PleaseAddTimeRule);
+            if (typeof oafToast === 'function') {
+                oafToast(_PleaseAddTimeRule, true, 2200);
             }
             return false;
         }
@@ -2471,10 +2495,8 @@ $(document).ready(function() {
         });
         
         if (appIds.length === 0) {
-            if (typeof showCommonModal === 'function') {
-                showCommonModal(_PleaseSelectApp, 1500);
-            } else {
-                alert(_PleaseSelectApp);
+            if (typeof oafToast === 'function') {
+                oafToast(_PleaseSelectApp, true, 2200);
             }
             return false;
         }
@@ -2674,6 +2696,7 @@ $(document).ready(function() {
     }
     
     function showAddRuleModal() {
+        oafEnsureModalOnBody();
         clearModalTimers();
         
         $('#add-rule-modal').addClass('show').show();
@@ -2762,9 +2785,48 @@ $(document).ready(function() {
     
     addTimeRule();
 });
+
+    /* ---- 弹窗挂到 body：避免主题容器影响居中；支持从终端详情深链直接编辑 ---- */
+    function oafEnsureModalOnBody() {
+        var modal = document.getElementById('add-rule-modal');
+        if (modal && modal.parentNode && modal.parentNode !== document.body) {
+            document.body.appendChild(modal);
+        }
+    }
+
+    var oafDeepLinkDone = false;
+    var oafDeepLinkTries = 0;
+    function oafHandleRuleDeepLink() {
+        if (oafDeepLinkDone) return;
+        var match = (window.location.hash || '').match(/^#rule-(\d+)$/);
+        if (!match) return;
+        var wantId = match[1];
+        var opened = false;
+        try {
+            opened = window.oafDeepLinkEdit ? window.oafDeepLinkEdit(wantId) : false;
+        } catch (e) {
+            opened = false;
+        }
+        if (!opened) {
+            if (oafDeepLinkTries < 60) {
+                oafDeepLinkTries++;
+                setTimeout(oafHandleRuleDeepLink, 150);
+            }
+            return;
+        }
+        oafDeepLinkDone = true;
+        try {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+        } catch (e) {}
+    }
+    setTimeout(oafHandleRuleDeepLink, 400);
+
 //]]></script>
 
 <div class="cbi-section cbi-tblsection" id="app_filter_rules_page">
+    <div class="oaf-back-crumb" id="oaf-back-crumb" style="display:none;">
+        <a id="oaf-back-crumb-link" href="#"><span aria-hidden="true">&larr;</span> <span><%:Back to Device Detail%></span></a>
+    </div>
     <div class="rules-toolbar">
         <h3><%:Filter Rules%></h3>
         <div class="app-filter-tip">
@@ -2885,3 +2947,18 @@ $(document).ready(function() {
                     </form>
     </div>
 </div>
+
+<script type="text/javascript">
+(function () {
+    try {
+        var params = new URLSearchParams(window.location.search);
+        if (params.get('back') !== 'detail') return;
+        var macAddr = params.get('mac') || '';
+        if (!macAddr) return;
+        var link = document.getElementById('oaf-back-crumb-link');
+        if (!link) return;
+        link.href = '<%=url("admin/services/oaf/users/detail")%>' + '?mac=' + encodeURIComponent(macAddr);
+        document.getElementById('oaf-back-crumb').style.display = '';
+    } catch (e) {}
+})();
+</script>

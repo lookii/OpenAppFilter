@@ -1,4 +1,4 @@
-# OpenAppFilter (OAF) — 7.1.0
+# OpenAppFilter (OAF) — 7.1.1
 
 基于 [destan19/OpenAppFilter](https://github.com/destan19/OpenAppFilter) 的衍生版本，
 面向 **iStoreOS 25.12.6 / OpenWrt 25.12.6 (x86_64, linux-6.12.112)**，

@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <libubox/uloop.h>
 #include <libubox/utils.h>
 #include <libubus.h>
@@ -1197,7 +1198,12 @@ struct json_object *fwx_api_update_mac_filter_rule(struct json_object *req_obj) 
 
 
 struct json_object *fwx_api_delete_mac_filter_rule(struct json_object *req_obj) {
+    /* Accept both "id" and "rule_id": the LuCI controller historically passed
+     * rule_id, while add/update use "id". Rejecting one of them silently made
+     * deletion fail with "Missing id field". */
     struct json_object *id_obj = json_object_object_get(req_obj, "id");
+    if (!id_obj)
+        id_obj = json_object_object_get(req_obj, "rule_id");
     if (!id_obj) {
         LOG_ERROR("Missing id field\n");
         return fwx_gen_api_response_data(API_CODE_ERROR, NULL);
@@ -1286,7 +1292,7 @@ struct json_object *fwx_api_del_mac_filter_whitelist(struct json_object *req_obj
     int num = fwx_uci_get_list_num(uci_ctx, "macfilter_whitelist", "whitelist_mac");
     for (i = 0; i < num; i++) {
         fwx_uci_get_array_value(uci_ctx, "macfilter_whitelist.@whitelist_mac[%d].mac", i, mac_str, sizeof(mac_str));
-        if (strcmp(mac_str, json_object_get_string(mac_obj)) == 0) {
+        if (strcasecmp(mac_str, json_object_get_string(mac_obj)) == 0) {
             LOG_DEBUG("delete macfilter_whitelist_mac[%d]\n", i);
             char buf[128] = {0};
             sprintf(buf, "macfilter_whitelist.@whitelist_mac[%d]", i);
@@ -1333,7 +1339,7 @@ struct json_object *fwx_api_add_mac_filter_whitelist(struct json_object *req_obj
         int exists = 0;
         for (j = 0; j < num; j++) {
             fwx_uci_get_array_value(uci_ctx, "macfilter_whitelist.@whitelist_mac[%d].mac", j, mac_str, sizeof(mac_str));
-            if (strcmp(mac_str, mac) == 0) {
+            if (strcasecmp(mac_str, mac) == 0) {
                 exists = 1;
                 break;
             }
@@ -1395,6 +1401,9 @@ struct json_object *fwx_api_set_mac_filter_adv(struct json_object *req_obj) {
     int enable_value = json_object_get_int(enable_obj);
     fwx_uci_set_int_value(uci_ctx, "fwx.macfilter.enable", enable_value);
     fwx_uci_commit(uci_ctx, "fwx");
+
+    /* Push to the kernel immediately instead of waiting for the next poll. */
+    update_fwx_proc_u32_value("macfilter_enable", enable_value ? 1 : 0);
 
     set_state_file(MACFILTER_RULES_STATE_FILE);
     uci_free_context(uci_ctx);

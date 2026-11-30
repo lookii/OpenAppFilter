@@ -9,10 +9,10 @@
 
 | 顺序 | 包 | 作用 | 是否必须 |
 |---|---|---|---|
-| 1 | `appfilter-7.1.0.apk` | `oafd` 服务、`rule_manager`、init、配置 | 必须 |
-| 2 | `kmod-oaf-6.12.112.7.1.0.apk` | 内核 netfilter 模块 `oaf.ko` | 必须 |
-| 3 | `luci-app-oaf-7.1.0.apk` | LuCI 界面 | 必须 |
-| 4 | `luci-i18n-oaf-zh-cn-26.302.00000.apk` | 简体中文语言包 | 建议 |
+| 1 | `appfilter-7.1.1.apk` | `oafd` 服务、`rule_manager`、init、配置 | 必须 |
+| 2 | `kmod-oaf-6.12.112.7.1.1.apk` | 内核 netfilter 模块 `oaf.ko` | 必须 |
+| 3 | `luci-app-oaf-7.1.1.apk` | LuCI 界面 | 必须 |
+| 4 | `luci-i18n-oaf-zh-cn-26.302.00001.apk` | 简体中文语言包 | 建议 |
 
 三个主包的依赖是 `luci-app-oaf → appfilter + kmod-oaf`，
 一起装可让 `apk` 正确解析依赖。若已装过简体中文语言包且文案未变，
@@ -34,15 +34,15 @@ scp *.apk root@192.168.1.1:/tmp/
 ```bash
 cd /tmp
 apk add --allow-untrusted \
-  ./appfilter-7.1.0.apk \
-  ./kmod-oaf-6.12.112.7.1.0.apk \
-  ./luci-app-oaf-7.1.0.apk \
-  ./luci-i18n-oaf-zh-cn-26.302.00000.apk
+  ./appfilter-7.1.1.apk \
+  ./kmod-oaf-6.12.112.7.1.1.apk \
+  ./luci-app-oaf-7.1.1.apk \
+  ./luci-i18n-oaf-zh-cn-26.302.00001.apk
 ```
 
 > 若只升级其中一两个包，一次 `apk add` 只列那一两个文件即可，
 > 版本号必须**不低于**已装版本，否则 apk 判为降级拒绝安装。
-> 正式版使用纯版本号；同版本重新编译的包会带构建尾标（如 `7.1.0-r1`），
+> 正式版使用纯版本号；同版本重新编译的包会带构建尾标（如 `7.1.1-r1`），
 > 文件名相应变化，安装时以实际产物为准。详见 `docs/CI.md`。
 
 ---
